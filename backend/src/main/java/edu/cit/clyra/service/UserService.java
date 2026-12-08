@@ -62,6 +62,16 @@ public class UserService {
                 .toList();
     }
 
+    /** Active doctors, for the patient booking screen (Increment 3). */
+    public List<UserProfile> listActiveDoctors() {
+        QuerySnapshot snap = await(users().whereEqualTo("role", Role.DOCTOR.name()).get());
+        return snap.getDocuments().stream()
+                .map(UserProfile::fromSnapshot)
+                .filter(UserProfile::active)
+                .sorted((a, b) -> String.valueOf(a.fullName()).compareToIgnoreCase(String.valueOf(b.fullName())))
+                .toList();
+    }
+
     // ---------------------------------------------------------------- account creation
 
     /** Public registration: the role is ALWAYS PATIENT. */

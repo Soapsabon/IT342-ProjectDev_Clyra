@@ -11,33 +11,31 @@ import { ROLE_LABEL } from '../utils/roles';
 const NAV = {
   PATIENT: [
     { to: '/patient', label: 'Overview', end: true },
-    { label: 'Book Appointment', soon: true },
-    { label: 'My Appointments', soon: true },
+    { to: '/patient/book', label: 'Book Appointment' },
+    { to: '/patient/appointments', label: 'My Appointments' },
   ],
   DOCTOR: [
     { to: '/doctor', label: 'Overview', end: true },
-    { label: 'My Schedule', soon: true },
-    { label: 'Patient Appointments', soon: true },
+    { to: '/doctor/schedule', label: 'My Schedule' },
+    { to: '/doctor/appointments', label: 'Patient Appointments' },
   ],
   STAFF: [
     { to: '/staff', label: 'Overview', end: true },
     { to: '/staff/users', label: 'User Management' },
-    { label: 'Appointments', soon: true },
-    { label: 'Doctor Availability', soon: true },
+    { to: '/staff/appointments', label: 'Appointments' },
+    { to: '/staff/schedules', label: 'Doctor Schedules' },
   ],
 };
-
-// Account links shown to every role (Increment 2).
-const COMMON_NAV = [
-  { to: '/profile', label: 'My Profile' },
-  { to: '/change-password', label: 'Change Password' },
-];
 
 export default function DashboardLayout() {
   const { profile, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const items = [...(NAV[profile.role] || []), ...COMMON_NAV];
+  const items = [
+    ...(NAV[profile.role] || []),
+    { to: '/profile', label: 'My Profile' },
+    { to: '/change-password', label: 'Change Password' },
+  ];
 
   const handleLogout = async () => {
     setSigningOut(true);
