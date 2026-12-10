@@ -85,6 +85,11 @@ export function friendlyAuthError(error) {
       return 'Too many failed attempts. Please wait a few minutes and try again.';
     case 'auth/network-request-failed':
       return 'Network error. Check your internet connection.';
+    case 'auth/user-token-expired':
+    case 'auth/id-token-expired':
+    case 'auth/id-token-revoked':
+    case 'auth/requires-recent-login':
+      return 'Your session has expired. Please sign in again.';
     case 'auth/expired-action-code':
       return 'This reset link has expired. Please request a new one.';
     case 'auth/invalid-action-code':
@@ -92,6 +97,6 @@ export function friendlyAuthError(error) {
     case 'auth/weak-password':
       return 'That password is too weak. ' + PASSWORD_HINT;
     default:
-      return error?.message || 'Something went wrong. Please try again.';
+      return 'Something went wrong. Please try again.';
   }
 }
