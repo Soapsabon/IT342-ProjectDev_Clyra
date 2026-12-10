@@ -1,7 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { auth } from '../firebase/config';
-import { fetchMe, serverLogout } from '../services/api';
+import { fetchMe, serverLogout, SESSION_EXPIRED_EVENT } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -10,6 +10,7 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null); // trusted profile + role from the backend
   const [loading, setLoading] = useState(true); // true until the first auth check finished
   const [authError, setAuthError] = useState('');
+  const loggingOut = useRef(false); // a normal logout must not show "session expired"
 
   // Firebase restores the session after a page refresh and fires this listener;
   // we then ask the backend for the trusted role.
@@ -40,13 +41,33 @@ export function AuthProvider({ children }) {
     return unsubscribe;
   }, []);
 
+  // The API layer fires this when a token is expired/revoked: end the session so the
+  // router sends the user back to the login page with a clear message.
+  useEffect(() => {
+    const onExpired = async () => {
+      if (loggingOut.current) return;
+      setAuthError('Your session has expired. Please sign in again.');
+      setProfile(null);
+      setFirebaseUser(null);
+      try {
+        await signOut(auth);
+      } catch {
+        /* already signed out */
+      }
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
+
   const login = useCallback(async (email, password) => {
     setAuthError('');
+    loggingOut.current = false;
     await signInWithEmailAndPassword(auth, email.trim(), password);
     // onAuthStateChanged loads the profile; pages react to `profile` becoming available.
   }, []);
 
   const logout = useCallback(async () => {
+    loggingOut.current = true;
     try {
       await serverLogout(); // revoke refresh tokens server-side (best effort)
     } catch {

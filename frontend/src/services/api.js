@@ -2,6 +2,9 @@ import { auth } from '../firebase/config';
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 
+export const SESSION_EXPIRED_EVENT = 'clyra:session-expired';
+const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.';
+
 export class ApiError extends Error {
   constructor(status, message, fieldErrors) {
     super(message);
@@ -16,7 +19,13 @@ async function request(path, { method = 'GET', body, authenticated = true } = {}
   if (authenticated) {
     const user = auth.currentUser;
     if (!user) throw new ApiError(401, 'You are not signed in.');
-    headers.Authorization = `Bearer ${await user.getIdToken()}`;
+    try {
+      headers.Authorization = `Bearer ${await user.getIdToken()}`;
+    } catch {
+      // Firebase could not refresh the token (expired or revoked session).
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      throw new ApiError(401, SESSION_EXPIRED_MESSAGE);
+    }
   }
 
   let response;
@@ -40,6 +49,10 @@ async function request(path, { method = 'GET', body, authenticated = true } = {}
   }
 
   if (!response.ok) {
+    if (response.status === 401 && authenticated) {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      throw new ApiError(401, SESSION_EXPIRED_MESSAGE);
+    }
     throw new ApiError(
       response.status,
       data?.message || `Request failed (${response.status}).`,
@@ -84,7 +97,7 @@ export const rescheduleAppointment = (id, payload) =>
   request(`/api/appointments/${encodeURIComponent(id)}/reschedule`, { method: 'PATCH', body: payload });
 
 // --- doctor / staff
- export const setAppointmentStatus = (id, status, reason) =>
+export const setAppointmentStatus = (id, status, reason) =>
   request(`/api/appointments/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: { status, reason } });
 export const doctorAppointments = () => request('/api/doctor/appointments');
 export const getMyAvailability = () => request('/api/doctor/availability');
