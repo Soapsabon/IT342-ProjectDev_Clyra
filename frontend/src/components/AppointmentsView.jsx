@@ -9,7 +9,7 @@ import StatusBadge from './StatusBadge';
 
 const FILTERS = [
   ['ALL', 'All'], ['PENDING', 'Pending'], ['CONFIRMED', 'Confirmed'],
-  ['COMPLETED', 'Completed'], ['CANCELLED', 'Cancelled'],
+    ['COMPLETED', 'Completed'], ['DECLINED', 'Declined'], ['CANCELLED', 'Cancelled'],
 ];
 
 function ReschedulePanel({ appt, onDone, onClose }) {
@@ -102,6 +102,12 @@ export default function AppointmentsView({ title, subtitle, role, loader, emptyT
     run(a, () => cancelAppointment(a.id), 'The appointment was cancelled.');
   };
 
+  const onDecline = (a) => {
+    const reason = window.prompt('Reason for declining (optional):', '');
+    if (reason === null) return; // the staff member pressed Cancel
+    run(a, () => setAppointmentStatus(a.id, 'DECLINED', reason), 'The request was declined.');
+  };
+
   const visible = useMemo(
     () => items.filter((a) => filter === 'ALL' || a.status === filter),
     [items, filter],
@@ -146,7 +152,10 @@ export default function AppointmentsView({ title, subtitle, role, loader, emptyT
                 {role !== 'PATIENT' && (
                   <div><dt>Patient</dt><dd>{a.patientName}{a.patientPhone ? ` · ${a.patientPhone}` : ''}</dd></div>
                 )}
-                <div><dt>Reason</dt><dd>{a.reason}</dd></div>
+                                <div><dt>Reason</dt><dd>{a.reason || '—'}</dd></div>
+                {a.status === 'DECLINED' && a.declineReason && (
+                  <div><dt>Decline reason</dt><dd>{a.declineReason}</dd></div>
+                )}
                 {a.status === 'CANCELLED' && a.cancelledBy && (
                   <div><dt>Cancelled by</dt><dd>{a.cancelledBy.charAt(0) + a.cancelledBy.slice(1).toLowerCase()}</dd></div>
                 )}
@@ -163,7 +172,12 @@ export default function AppointmentsView({ title, subtitle, role, loader, emptyT
                 {role !== 'PATIENT' && a.status === 'PENDING' && (
                   <button className="btn btn-primary btn-sm" disabled={busy}
                     onClick={() => run(a, () => setAppointmentStatus(a.id, 'CONFIRMED'), 'Appointment confirmed.')}>
-                    Confirm
+                                       Confirm
+                  </button>
+                )}
+                {role !== 'PATIENT' && a.status === 'PENDING' && (
+                  <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => onDecline(a)}>
+                    Decline
                   </button>
                 )}
                 {role !== 'PATIENT' && a.status === 'CONFIRMED' && a.date <= todayISO() && (

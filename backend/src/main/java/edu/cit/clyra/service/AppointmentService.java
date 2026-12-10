@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
  * <p>Double booking is prevented with a "slot lock" document {@code appointmentSlots/{doctor_date_time}}
  * that is created in the SAME Firestore transaction as the appointment. Two patients racing for one
  * slot cannot both succeed: the second transaction sees the lock and is rejected with HTTP 409.
- * The lock is deleted when the appointment is cancelled or moved.
+ * The lock is deleted when the appointment is cancelled, declined or moved.
  */
 @Service
 public class AppointmentService {
@@ -113,7 +113,7 @@ public class AppointmentService {
         data.put("date", date.toString());
         data.put("startTime", startText);
         data.put("endTime", endText);
-        data.put("reason", request.reason().trim());
+        data.put("reason", request.reason() == null ? "" : request.reason().trim());
         data.put("status", AppointmentStatus.PENDING.name());
         data.put("createdAt", FieldValue.serverTimestamp());
         data.put("updatedAt", FieldValue.serverTimestamp());
@@ -211,10 +211,12 @@ public class AppointmentService {
         return load(id);
     }
 
-    /** Doctor (own appointments) or staff: PENDING -> CONFIRMED, CONFIRMED -> COMPLETED. */
-    public Appointment updateStatus(AuthenticatedUser user, String id, AppointmentStatus target) {
-        if (target != AppointmentStatus.CONFIRMED && target != AppointmentStatus.COMPLETED) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Status can only be set to CONFIRMED or COMPLETED. Use cancel to cancel.");
+    /** Doctor (own appointments) or staff: PENDING -> CONFIRMED or DECLINED, CONFIRMED -> COMPLETED. */
+    public Appointment updateStatus(AuthenticatedUser user, String id, AppointmentStatus target, String reason) {
+        if (target != AppointmentStatus.CONFIRMED && target != AppointmentStatus.COMPLETED
+                && target != AppointmentStatus.DECLINED) {
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "Status can only be set to CONFIRMED, DECLINED or COMPLETED. Use cancel to cancel.");
         }
         Appointment current = load(id);
         if (user.role() == Role.DOCTOR) {
@@ -226,6 +228,9 @@ public class AppointmentService {
         if (target == AppointmentStatus.CONFIRMED && current.status() != AppointmentStatus.PENDING) {
             throw new ApiException(HttpStatus.CONFLICT, "Only pending appointments can be confirmed.");
         }
+        if (target == AppointmentStatus.DECLINED && current.status() != AppointmentStatus.PENDING) {
+            throw new ApiException(HttpStatus.CONFLICT, "Only pending appointments can be declined.");
+        }
         if (target == AppointmentStatus.COMPLETED) {
             if (current.status() != AppointmentStatus.CONFIRMED) {
                 throw new ApiException(HttpStatus.CONFLICT, "Only confirmed appointments can be completed.");
@@ -236,7 +241,9 @@ public class AppointmentService {
         }
 
         DocumentReference apptRef = firestore.collection(APPOINTMENTS).document(id);
+        DocumentReference slot = slotRef(current.doctorUid(), current.date(), current.startTime());
         AppointmentStatus expected = current.status();
+        String note = reason == null ? "" : reason.trim();
         runTx(tx -> {
             Appointment fresh = Appointment.fromSnapshot(tx.get(apptRef).get());
             if (fresh.status() != expected) {
@@ -245,6 +252,10 @@ public class AppointmentService {
             Map<String, Object> update = new HashMap<>();
             update.put("status", target.name());
             update.put("updatedAt", FieldValue.serverTimestamp());
+            if (target == AppointmentStatus.DECLINED) {
+                update.put("declineReason", note);
+                tx.delete(slot); // a declined request frees its time slot
+            }
             tx.update(apptRef, update);
             return null;
         });

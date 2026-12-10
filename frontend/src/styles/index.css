@@ -178,6 +178,7 @@ textarea:focus { outline: 2px solid var(--teal-600); outline-offset: 1px; border
 .appt-confirmed { background: #dcfce7; color: #166534; }
 .appt-completed { background: #e0f2fe; color: #075985; }
 .appt-cancelled { background: #fee2e2; color: #991b1b; }
+.appt-declined { background: #ffedd5; color: #9a3412; }
 .row-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 .btn-danger { background: #fff; color: var(--danger); border-color: #fecaca; }
 .btn-danger:hover:not(:disabled) { background: var(--danger-bg); }

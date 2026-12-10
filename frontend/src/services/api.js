@@ -84,8 +84,8 @@ export const rescheduleAppointment = (id, payload) =>
   request(`/api/appointments/${encodeURIComponent(id)}/reschedule`, { method: 'PATCH', body: payload });
 
 // --- doctor / staff
-export const setAppointmentStatus = (id, status) =>
-  request(`/api/appointments/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: { status } });
+ export const setAppointmentStatus = (id, status, reason) =>
+  request(`/api/appointments/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: { status, reason } });
 export const doctorAppointments = () => request('/api/doctor/appointments');
 export const getMyAvailability = () => request('/api/doctor/availability');
 export const saveMyAvailability = (payload) => request('/api/doctor/availability', { method: 'PUT', body: payload });

@@ -86,7 +86,7 @@ public class AppointmentController {
     public Appointment status(@AuthenticationPrincipal AuthenticatedUser user,
                               @PathVariable String id,
                               @Valid @RequestBody AppointmentStatusRequest request) {
-        return appointments.updateStatus(user, id, request.status());
+        return appointments.updateStatus(user, id, request.status(), request.reason());
     }
 
     @GetMapping("/doctor/appointments")

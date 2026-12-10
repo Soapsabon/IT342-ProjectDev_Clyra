@@ -16,8 +16,8 @@ public record BookAppointmentRequest(
         @Pattern(regexp = ValidationPatterns.TIME, message = "Time must be HH:mm (24-hour)")
         String startTime,
 
-        @NotBlank(message = "Please describe the reason for your visit")
-        @Size(min = 3, max = 300, message = "Reason must be 3-300 characters")
+        // Optional (SRS Appendix D): the reason may be left empty.
+        @Size(max = 300, message = "Reason must be at most 300 characters")
         String reason
 ) {
 }

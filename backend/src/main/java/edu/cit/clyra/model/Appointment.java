@@ -19,6 +19,7 @@ public record Appointment(
         String reason,
         AppointmentStatus status,
         String cancelledBy, // PATIENT / DOCTOR / STAFF, only when cancelled
+        String declineReason, // optional note when staff/doctor declined
         Instant createdAt,
         Instant updatedAt
 ) {
@@ -43,6 +44,7 @@ public record Appointment(
                 d.getString("reason"),
                 status,
                 d.getString("cancelledBy"),
+                d.getString("declineReason"),
                 toInstant(d.getTimestamp("createdAt")),
                 toInstant(d.getTimestamp("updatedAt")));
     }

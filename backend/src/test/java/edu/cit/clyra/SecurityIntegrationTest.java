@@ -287,7 +287,7 @@ class SecurityIntegrationTest {
 
     private static edu.cit.clyra.model.Appointment appointment(edu.cit.clyra.model.AppointmentStatus status) {
         return new edu.cit.clyra.model.Appointment("appt-1", "patient-uid", "Test PATIENT", "09123456789",
-                "doctor-uid", "Test DOCTOR", "2030-01-07", "09:00", "09:30", "Checkup", status, null,
+                "doctor-uid", "Test DOCTOR", "2030-01-07", "09:00", "09:30", "Checkup", status, null, null,
                 Instant.now(), Instant.now());
     }
 
@@ -323,13 +323,22 @@ class SecurityIntegrationTest {
     void bookingValidatesInput() throws Exception {
         mvc.perform(post("/api/appointments").header("Authorization", bearer("patient-token"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"doctorUid\":\"\",\"date\":\"tomorrow\",\"startTime\":\"9am\",\"reason\":\"\"}"))
+                        .content("{\"doctorUid\":\"\",\"date\":\"tomorrow\",\"startTime\":\"9am\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.doctorUid").exists())
                 .andExpect(jsonPath("$.fieldErrors.date").exists())
-                .andExpect(jsonPath("$.fieldErrors.startTime").exists())
-                .andExpect(jsonPath("$.fieldErrors.reason").exists());
+                .andExpect(jsonPath("$.fieldErrors.startTime").exists());
         verify(appointmentService, never()).book(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void bookingReasonIsOptional() throws Exception {
+        when(appointmentService.book(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(appointment(edu.cit.clyra.model.AppointmentStatus.PENDING));
+        String noReason = "{\"doctorUid\":\"doctor-uid\",\"date\":\"2030-01-07\",\"startTime\":\"09:00\"}";
+        mvc.perform(post("/api/appointments").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(noReason))
+                .andExpect(status().isCreated());
     }
 
     @Test
@@ -348,7 +357,7 @@ class SecurityIntegrationTest {
     @Test
     void onlyDoctorsAndStaffCanChangeStatus() throws Exception {
         when(appointmentService.updateStatus(org.mockito.ArgumentMatchers.any(), eq("appt-1"),
-                eq(edu.cit.clyra.model.AppointmentStatus.CONFIRMED)))
+                eq(edu.cit.clyra.model.AppointmentStatus.CONFIRMED), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(appointment(edu.cit.clyra.model.AppointmentStatus.CONFIRMED));
         String body = "{\"status\":\"CONFIRMED\"}";
 
@@ -364,6 +373,22 @@ class SecurityIntegrationTest {
         mvc.perform(patch("/api/appointments/appt-1/status").header("Authorization", bearer("doctor-token"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"BOGUS\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void staffCanDeclineAPendingRequest_patientCannot() throws Exception {
+        when(appointmentService.updateStatus(org.mockito.ArgumentMatchers.any(), eq("appt-1"),
+                eq(edu.cit.clyra.model.AppointmentStatus.DECLINED), eq("Doctor unavailable")))
+                .thenReturn(appointment(edu.cit.clyra.model.AppointmentStatus.DECLINED));
+        String body = "{\"status\":\"DECLINED\",\"reason\":\"Doctor unavailable\"}";
+
+        mvc.perform(patch("/api/appointments/appt-1/status").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/appointments/appt-1/status").header("Authorization", bearer("staff-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DECLINED"));
     }
 
     @Test
