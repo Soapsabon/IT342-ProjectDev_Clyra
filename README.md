@@ -200,3 +200,81 @@ git push -u origin main
 ```
 
 If you ever committed a service account key by mistake, **delete that key in Firebase Console → Service accounts and generate a new one** – removing the file from git is not enough.
+
+---
+
+# Increment 2 – User Profile and Password Management
+
+| Feature | How it works |
+|---|---|
+| **View/edit profile** | `PATCH /api/users/me` (name + phone only). The target account is taken from the verified Firebase token, never from the request, so nobody can edit another user's profile. Email and role are read-only. Input is validated on the frontend and the backend. |
+| **Forgot password** | "Forgot password?" on the login page → Firebase emails a secure reset link with a single-use code that expires after 1 hour. The new password is hashed by Firebase. The same message is shown whether or not the email exists. |
+| **Change password** | The user enters the current password (Firebase re-authenticates), a new password that meets the strength rules and a confirmation. Firebase hashes and stores it, the old password stops working immediately, and the user is signed out to log in again. |
+
+Routes: `/profile`, `/change-password` (any signed-in role), `/forgot-password` (public).
+
+Optional: customise the reset email text in Firebase Console → Authentication → Templates → Password reset.
+
+Git (branch for this increment):
+```bash
+git checkout -b increment-2-profile-password
+git add .
+git commit -m "Implement Project Increment 2 - User Profile and Password Management"
+git push -u origin increment-2-profile-password
+```
+
+---
+
+# Increment 3 – Appointment Scheduling (core system)
+
+The core purpose of Clyra: patients book appointments with doctors, doctors publish when they are available, and everyone manages appointments from their own dashboard.
+
+| Role | What they can do |
+|---|---|
+| **Doctor** | Set weekly availability (days, time ranges, 15/30/45/60-minute slots). See their patients' appointments. Confirm, complete or cancel them. |
+| **Patient** | Pick a doctor and date, see only the doctor's real open slots, book with a reason. View, reschedule or cancel their own appointments. |
+| **Staff** | See every appointment and confirm, complete or cancel any of them. Set or adjust any doctor's availability. |
+
+**Workflow:** doctor sets availability → patient books (status `PENDING`) → doctor/staff confirms (`CONFIRMED`) → visit happens → doctor/staff marks `COMPLETED`. Cancelling frees the slot. Rescheduling returns an appointment to `PENDING`.
+
+## Business rules (enforced in the backend)
+* A slot must lie inside the doctor's availability for that weekday and be in the future (clinic time, default `Asia/Manila`, set `CLINIC_ZONE` to change). Bookings are allowed up to 60 days ahead.
+* **No double booking:** the appointment and a lock document `appointmentSlots/{doctor_date_time}` are created in one Firestore transaction. If two patients race for the same slot, the second gets HTTP 409.
+* A patient cannot hold two active appointments at the same date and time.
+* Patients only touch their own appointments; doctors only their own; staff all. Checked by role on the URL **and** by ownership in the service.
+* Allowed status changes: `PENDING → CONFIRMED`, `CONFIRMED → COMPLETED` (on/after the appointment date), and cancel from `PENDING`/`CONFIRMED`. Patients cannot cancel or move past appointments.
+* Availability is validated: end after start, no overlapping ranges, each range at least one slot long, max 6 ranges per day.
+
+## New API
+| Method & path | Who |
+|---|---|
+| `GET /api/doctors` | any signed-in user |
+| `GET /api/doctors/{uid}/slots?date=YYYY-MM-DD` | any signed-in user |
+| `POST /api/appointments` | PATIENT |
+| `GET /api/appointments/my` | PATIENT |
+| `PATCH /api/appointments/{id}/reschedule` | PATIENT (own) |
+| `PATCH /api/appointments/{id}/cancel` | patient (own), doctor (own), staff |
+| `PATCH /api/appointments/{id}/status` | DOCTOR (own), STAFF |
+| `GET /api/doctor/appointments` | DOCTOR |
+| `GET` / `PUT /api/doctor/availability` | DOCTOR |
+| `GET /api/admin/appointments` | STAFF |
+| `GET` / `PUT /api/admin/availability/{doctorUid}` | STAFF |
+
+## New Firestore collections
+`availability/{doctorUid}` (weekly ranges + slot length), `appointments/{id}` (patient, doctor, date, time, reason, status) and `appointmentSlots/{doctor_date_time}` (the booking lock). The existing `firestore.rules` already block all browser access to them; only the backend (Admin SDK) reads and writes.
+
+## Try it end to end
+1. Sign in as **Staff** → *User Management* → create a **Doctor** account.
+2. Sign in as that **Doctor** → *My Schedule* → add today's/tomorrow's weekday ranges → *Save availability*.
+3. Register/sign in as a **Patient** → *Book Appointment* → pick the doctor and date → choose a slot → add a reason → *Book*.
+4. As the **Doctor** → *Patient Appointments* → *Confirm*. Try booking the same slot as a second patient (it shows as taken).
+5. As the **Patient** → *My Appointments* → *Reschedule* or *Cancel*, then check the freed slot reappears.
+6. As **Staff** → *Appointments* to see everything.
+
+Git (new branch for this increment):
+```bash
+git checkout -b increment-3-appointments
+git add .
+git commit -m "Implement Project Increment 3 - Appointment Scheduling"
+git push -u origin increment-3-appointments
+```

@@ -67,3 +67,31 @@ export const changeUserRole = (uid, role) =>
   request(`/api/admin/users/${encodeURIComponent(uid)}/role`, { method: 'PATCH', body: { role } });
 export const changeUserStatus = (uid, active) =>
   request(`/api/admin/users/${encodeURIComponent(uid)}/status`, { method: 'PATCH', body: { active } });
+
+
+// ===================== Increment 3: scheduling =====================
+// --- any signed-in user
+export const listDoctors = () => request('/api/doctors');
+export const fetchSlots = (doctorUid, date) =>
+  request(`/api/doctors/${encodeURIComponent(doctorUid)}/slots?date=${encodeURIComponent(date)}`);
+export const cancelAppointment = (id) =>
+  request(`/api/appointments/${encodeURIComponent(id)}/cancel`, { method: 'PATCH' });
+
+// --- patient
+export const bookAppointment = (payload) => request('/api/appointments', { method: 'POST', body: payload });
+export const myAppointments = () => request('/api/appointments/my');
+export const rescheduleAppointment = (id, payload) =>
+  request(`/api/appointments/${encodeURIComponent(id)}/reschedule`, { method: 'PATCH', body: payload });
+
+// --- doctor / staff
+ export const setAppointmentStatus = (id, status, reason) =>
+  request(`/api/appointments/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: { status, reason } });
+export const doctorAppointments = () => request('/api/doctor/appointments');
+export const getMyAvailability = () => request('/api/doctor/availability');
+export const saveMyAvailability = (payload) => request('/api/doctor/availability', { method: 'PUT', body: payload });
+
+// --- staff
+export const allAppointments = () => request('/api/admin/appointments');
+export const getDoctorAvailability = (uid) => request(`/api/admin/availability/${encodeURIComponent(uid)}`);
+export const saveDoctorAvailability = (uid, payload) =>
+  request(`/api/admin/availability/${encodeURIComponent(uid)}`, { method: 'PUT', body: payload });

@@ -6,14 +6,19 @@ import DashboardLayout from './layouts/DashboardLayout';
 import FullPageSpinner from './components/FullPageSpinner';
 import Login from './pages/Login';
 import Register from './pages/Register';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
-import Profile from './pages/Profile';
-import ChangePassword from './pages/ChangePassword';
 import PatientDashboard from './pages/PatientDashboard';
 import DoctorDashboard from './pages/DoctorDashboard';
 import StaffDashboard from './pages/StaffDashboard';
 import StaffUsers from './pages/StaffUsers';
+import Profile from './pages/Profile';
+import ChangePassword from './pages/ChangePassword';
+import ForgotPassword from './pages/ForgotPassword';
+import BookAppointment from './pages/BookAppointment';
+import MyAppointments from './pages/MyAppointments';
+import DoctorAppointments from './pages/DoctorAppointments';
+import DoctorSchedule from './pages/DoctorSchedule';
+import StaffAppointments from './pages/StaffAppointments';
+import StaffSchedules from './pages/StaffSchedules';
 import Unauthorized from './pages/Unauthorized';
 import NotFound from './pages/NotFound';
 import { ROLES, homeFor } from './utils/roles';
@@ -35,10 +40,7 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
       </Route>
 
-      {/* The reset link from the email must work whether or not someone is signed in. */}
-      <Route path="/reset-password" element={<ResetPassword />} />
-
-      {/* Any signed-in user, regardless of role */}
+      {/* Any signed-in role */}
       <Route element={<ProtectedRoute />}>
         <Route element={<DashboardLayout />}>
           <Route path="/profile" element={<Profile />} />
@@ -49,12 +51,16 @@ export default function App() {
       <Route element={<ProtectedRoute allowedRoles={[ROLES.PATIENT]} />}>
         <Route element={<DashboardLayout />}>
           <Route path="/patient" element={<PatientDashboard />} />
+          <Route path="/patient/book" element={<BookAppointment />} />
+          <Route path="/patient/appointments" element={<MyAppointments />} />
         </Route>
       </Route>
 
       <Route element={<ProtectedRoute allowedRoles={[ROLES.DOCTOR]} />}>
         <Route element={<DashboardLayout />}>
           <Route path="/doctor" element={<DoctorDashboard />} />
+          <Route path="/doctor/schedule" element={<DoctorSchedule />} />
+          <Route path="/doctor/appointments" element={<DoctorAppointments />} />
         </Route>
       </Route>
 
@@ -62,6 +68,8 @@ export default function App() {
         <Route element={<DashboardLayout />}>
           <Route path="/staff" element={<StaffDashboard />} />
           <Route path="/staff/users" element={<StaffUsers />} />
+          <Route path="/staff/appointments" element={<StaffAppointments />} />
+          <Route path="/staff/schedules" element={<StaffSchedules />} />
         </Route>
       </Route>
 

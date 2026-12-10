@@ -24,7 +24,6 @@ import java.util.Optional;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -32,6 +31,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -49,6 +49,8 @@ class SecurityIntegrationTest {
     @MockBean FirebaseAuth firebaseAuth;
     @MockBean Firestore firestore;
     @MockBean UserService userService;
+    @MockBean edu.cit.clyra.service.AppointmentService appointmentService;
+    @MockBean edu.cit.clyra.service.AvailabilityService availabilityService;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -244,6 +246,193 @@ class SecurityIntegrationTest {
                 .andExpect(status().isConflict());
     }
 
+    // ------------------------------------------------------------ Increment 2: profile editing
+
+    @Test
+    void updateProfile_requiresAuthentication() throws Exception {
+        mvc.perform(patch("/api/users/me").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"New Name\",\"phoneNumber\":\"09123456789\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void updateProfile_usesTheTokenUid_notAnythingFromTheBody() throws Exception {
+        UserProfile updated = new UserProfile("patient-uid", "New Name", "patient-uid@example.com", "09999999999",
+                Role.PATIENT, true, Instant.now(), Instant.now());
+        when(userService.updateProfile("patient-uid", "New Name", "09999999999")).thenReturn(updated);
+
+        // The body tries to target another user and raise its role - both are ignored.
+        String body = """
+                {"fullName":"New Name","phoneNumber":"09999999999","uid":"staff-uid","role":"STAFF"}""";
+        mvc.perform(patch("/api/users/me").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("New Name"))
+                .andExpect(jsonPath("$.role").value("PATIENT"));
+        verify(userService).updateProfile("patient-uid", "New Name", "09999999999");
+        verify(userService, never()).changeRole(anyString(), anyString(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void updateProfile_rejectsInvalidInput() throws Exception {
+        mvc.perform(patch("/api/users/me").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"fullName\":\"\",\"phoneNumber\":\"12\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.fullName").exists())
+                .andExpect(jsonPath("$.fieldErrors.phoneNumber").exists());
+        verify(userService, never()).updateProfile(anyString(), anyString(), anyString());
+    }
+
+    // ------------------------------------------------------------ Increment 3: scheduling
+
+    private static edu.cit.clyra.model.Appointment appointment(edu.cit.clyra.model.AppointmentStatus status) {
+        return new edu.cit.clyra.model.Appointment("appt-1", "patient-uid", "Test PATIENT", "09123456789",
+                "doctor-uid", "Test DOCTOR", "2030-01-07", "09:00", "09:30", "Checkup", status, null, null,
+                Instant.now(), Instant.now());
+    }
+
+    private static final String BOOK_BODY =
+            "{\"doctorUid\":\"doctor-uid\",\"date\":\"2030-01-07\",\"startTime\":\"09:00\",\"reason\":\"Checkup\"}";
+
+    @Test
+    void schedulingEndpointsRequireAuthentication() throws Exception {
+        mvc.perform(get("/api/doctors")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/appointments/my")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/appointments").contentType(MediaType.APPLICATION_JSON).content(BOOK_BODY))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void onlyPatientsCanBook() throws Exception {
+        when(appointmentService.book(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(appointment(edu.cit.clyra.model.AppointmentStatus.PENDING));
+
+        mvc.perform(post("/api/appointments").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(BOOK_BODY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        mvc.perform(post("/api/appointments").header("Authorization", bearer("doctor-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(BOOK_BODY))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/appointments").header("Authorization", bearer("staff-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(BOOK_BODY))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void bookingValidatesInput() throws Exception {
+        mvc.perform(post("/api/appointments").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"doctorUid\":\"\",\"date\":\"tomorrow\",\"startTime\":\"9am\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.doctorUid").exists())
+                .andExpect(jsonPath("$.fieldErrors.date").exists())
+                .andExpect(jsonPath("$.fieldErrors.startTime").exists());
+        verify(appointmentService, never()).book(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void bookingReasonIsOptional() throws Exception {
+        when(appointmentService.book(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(appointment(edu.cit.clyra.model.AppointmentStatus.PENDING));
+        String noReason = "{\"doctorUid\":\"doctor-uid\",\"date\":\"2030-01-07\",\"startTime\":\"09:00\"}";
+        mvc.perform(post("/api/appointments").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(noReason))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void roleSpecificListsAreProtected() throws Exception {
+        mvc.perform(get("/api/appointments/my").header("Authorization", bearer("patient-token"))).andExpect(status().isOk());
+        mvc.perform(get("/api/appointments/my").header("Authorization", bearer("doctor-token"))).andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/doctor/appointments").header("Authorization", bearer("doctor-token"))).andExpect(status().isOk());
+        mvc.perform(get("/api/doctor/appointments").header("Authorization", bearer("patient-token"))).andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/admin/appointments").header("Authorization", bearer("staff-token"))).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/appointments").header("Authorization", bearer("patient-token"))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/appointments").header("Authorization", bearer("doctor-token"))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void onlyDoctorsAndStaffCanChangeStatus() throws Exception {
+        when(appointmentService.updateStatus(org.mockito.ArgumentMatchers.any(), eq("appt-1"),
+                eq(edu.cit.clyra.model.AppointmentStatus.CONFIRMED), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(appointment(edu.cit.clyra.model.AppointmentStatus.CONFIRMED));
+        String body = "{\"status\":\"CONFIRMED\"}";
+
+        mvc.perform(patch("/api/appointments/appt-1/status").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/appointments/appt-1/status").header("Authorization", bearer("doctor-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mvc.perform(patch("/api/appointments/appt-1/status").header("Authorization", bearer("staff-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/api/appointments/appt-1/status").header("Authorization", bearer("doctor-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"BOGUS\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void staffCanDeclineAPendingRequest_patientCannot() throws Exception {
+        when(appointmentService.updateStatus(org.mockito.ArgumentMatchers.any(), eq("appt-1"),
+                eq(edu.cit.clyra.model.AppointmentStatus.DECLINED), eq("Doctor unavailable")))
+                .thenReturn(appointment(edu.cit.clyra.model.AppointmentStatus.DECLINED));
+        String body = "{\"status\":\"DECLINED\",\"reason\":\"Doctor unavailable\"}";
+
+        mvc.perform(patch("/api/appointments/appt-1/status").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/appointments/appt-1/status").header("Authorization", bearer("staff-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DECLINED"));
+    }
+
+    @Test
+    void onlyPatientsCanReschedule() throws Exception {
+        String body = "{\"date\":\"2030-01-08\",\"startTime\":\"10:00\"}";
+        mvc.perform(patch("/api/appointments/appt-1/reschedule").header("Authorization", bearer("doctor-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/appointments/appt-1/reschedule").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void doubleBookingConflictMapsTo409() throws Exception {
+        when(appointmentService.book(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new edu.cit.clyra.exception.ApiException(
+                        org.springframework.http.HttpStatus.CONFLICT, "Sorry, that time slot was just booked."));
+        mvc.perform(post("/api/appointments").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(BOOK_BODY))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void availabilityCanOnlyBeEditedByTheDoctorOrStaff() throws Exception {
+        String body = "{\"slotMinutes\":30,\"days\":{\"MONDAY\":[{\"start\":\"09:00\",\"end\":\"12:00\"}]}}";
+        mvc.perform(put("/api/doctor/availability").header("Authorization", bearer("patient-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/doctor/availability").header("Authorization", bearer("staff-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/doctor/availability").header("Authorization", bearer("doctor-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+
+        mvc.perform(put("/api/admin/availability/doctor-uid").header("Authorization", bearer("doctor-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/admin/availability/doctor-uid").header("Authorization", bearer("staff-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+    }
+
     @Test
     void logout_requiresAuthentication_andRevokesSessions() throws Exception {
         mvc.perform(post("/api/auth/logout")).andExpect(status().isUnauthorized());
@@ -256,93 +445,5 @@ class SecurityIntegrationTest {
     void unknownApiPath_isNotOpen() throws Exception {
         mvc.perform(get("/api/does-not-exist")).andExpect(status().isUnauthorized());
         mvc.perform(get("/not-api")).andExpect(status().isUnauthorized());
-    }
-
-    // ------------------------------------------------------------ Increment 2: profile + change password
-
-    @Test
-    void updateProfile_requiresAuthentication() throws Exception {
-        mvc.perform(patch("/api/users/me").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fullName\":\"Juan\",\"phoneNumber\":\"09123456789\"}"))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void updateProfile_alwaysTargetsTheCallerAndIgnoresUidAndRole() throws Exception {
-        UserProfile updated = new UserProfile("patient-uid", "Juan Dela Cruz", "patient-uid@example.com", "09999999999",
-                Role.PATIENT, true, Instant.now(), Instant.now());
-        when(userService.updateProfile("patient-uid", "Juan Dela Cruz", "09999999999")).thenReturn(updated);
-
-        String body = """
-                {"fullName":"Juan Dela Cruz","phoneNumber":"09999999999","uid":"someone-else","role":"STAFF"}""";
-        mvc.perform(patch("/api/users/me").header("Authorization", bearer("patient-token"))
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.uid").value("patient-uid"))
-                .andExpect(jsonPath("$.role").value("PATIENT"));
-        verify(userService).updateProfile("patient-uid", "Juan Dela Cruz", "09999999999");
-        verify(userService, never()).updateProfile(eq("someone-else"), anyString(), anyString());
-    }
-
-    @Test
-    void updateProfile_rejectsInvalidInput() throws Exception {
-        mvc.perform(patch("/api/users/me").header("Authorization", bearer("patient-token"))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"fullName\":\"\",\"phoneNumber\":\"123\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors.fullName").exists())
-                .andExpect(jsonPath("$.fieldErrors.phoneNumber").exists());
-        verify(userService, never()).updateProfile(anyString(), anyString(), anyString());
-    }
-
-    @Test
-    void changePassword_requiresAuthentication() throws Exception {
-        mvc.perform(post("/api/users/me/password").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void changePassword_succeedsWith204() throws Exception {
-        String body = """
-                {"currentPassword":"Old!Pass1","newPassword":"New!Pass2x","confirmPassword":"New!Pass2x"}""";
-        mvc.perform(post("/api/users/me/password").header("Authorization", bearer("patient-token"))
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isNoContent());
-        verify(userService).changePassword("patient-uid", "Old!Pass1", "New!Pass2x");
-    }
-
-    @Test
-    void changePassword_rejectsWeakMismatchedAndMissingInput() throws Exception {
-        String weak = """
-                {"currentPassword":"Old!Pass1","newPassword":"weak","confirmPassword":"weak"}""";
-        mvc.perform(post("/api/users/me/password").header("Authorization", bearer("patient-token"))
-                        .contentType(MediaType.APPLICATION_JSON).content(weak))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors.newPassword").exists());
-
-        String mismatch = """
-                {"currentPassword":"Old!Pass1","newPassword":"New!Pass2x","confirmPassword":"Different!1"}""";
-        mvc.perform(post("/api/users/me/password").header("Authorization", bearer("patient-token"))
-                        .contentType(MediaType.APPLICATION_JSON).content(mismatch))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors.passwordConfirmed").exists());
-
-        mvc.perform(post("/api/users/me/password").header("Authorization", bearer("patient-token"))
-                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors.currentPassword").exists());
-        verify(userService, never()).changePassword(anyString(), anyString(), anyString());
-    }
-
-    @Test
-    void changePassword_wrongCurrentPasswordIs400() throws Exception {
-        doThrow(new edu.cit.clyra.exception.ApiException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "Current password is incorrect."))
-                .when(userService).changePassword("patient-uid", "Wrong!Pass1", "New!Pass2x");
-        String body = """
-                {"currentPassword":"Wrong!Pass1","newPassword":"New!Pass2x","confirmPassword":"New!Pass2x"}""";
-        mvc.perform(post("/api/users/me/password").header("Authorization", bearer("patient-token"))
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Current password is incorrect."));
     }
 }
