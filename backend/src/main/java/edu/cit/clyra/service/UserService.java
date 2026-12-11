@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ExecutionException;
 
 /**
  * All account logic. Firebase Authentication holds the credentials (passwords are hashed
@@ -277,14 +276,6 @@ public class UserService {
     }
 
     private static <T> T await(ApiFuture<T> future) {
-        try {
-            return future.get();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "The database request was interrupted.", ex);
-        } catch (ExecutionException ex) {
-            log.error("Firestore error: {}", ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage());
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "The database is temporarily unavailable.", ex);
-        }
+        return FirestoreSupport.await(future);
     }
 }

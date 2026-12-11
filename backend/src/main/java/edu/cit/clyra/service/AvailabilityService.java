@@ -27,7 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
 
 /** Weekly availability of doctors, stored in Firestore "availability/{doctorUid}". */
 @Service
@@ -186,14 +185,6 @@ public class AvailabilityService {
     }
 
     private static <T> T await(ApiFuture<T> future) {
-        try {
-            return future.get();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "The database request was interrupted.", ex);
-        } catch (ExecutionException ex) {
-            log.error("Firestore error: {}", ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage());
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "The database is temporarily unavailable.", ex);
-        }
+        return FirestoreSupport.await(future);
     }
 }

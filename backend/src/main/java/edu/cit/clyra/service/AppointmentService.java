@@ -33,7 +33,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 
 /**
@@ -402,31 +401,10 @@ public class AppointmentService {
     // ---------------------------------------------------------------- firestore plumbing
 
     private <T> T runTx(Transaction.Function<T> body) {
-        try {
-            return firestore.runTransaction(body).get();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "The database request was interrupted.", ex);
-        } catch (ExecutionException ex) {
-            for (Throwable t = ex; t != null; t = t.getCause()) {
-                if (t instanceof ApiException api) {
-                    throw api; // a business rule rejected the request inside the transaction
-                }
-            }
-            log.error("Firestore transaction failed: {}", ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage());
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "The database is temporarily unavailable. Please try again.", ex);
-        }
+        return FirestoreSupport.await(firestore.runTransaction(body));
     }
 
     private static <T> T await(ApiFuture<T> future) {
-        try {
-            return future.get();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "The database request was interrupted.", ex);
-        } catch (ExecutionException ex) {
-            log.error("Firestore error: {}", ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage());
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "The database is temporarily unavailable.", ex);
-        }
+        return FirestoreSupport.await(future);
     }
 }
