@@ -278,3 +278,17 @@ git add .
 git commit -m "Implement Project Increment 3 - Appointment Scheduling"
 git push -u origin increment-3-appointments
 ```
+
+## Running the backend tests
+
+The tests use JUnit 5, Spring Boot Test and MockMvc. They need **no** Firebase account: Firebase and
+Firestore are replaced by mocks, so nothing external is called.
+
+```bash
+cd backend
+mvn test
+```
+
+All tests must pass (`BUILD SUCCESS`). The suite covers valid requests, invalid input (400), missing or
+invalid tokens (401), role and ownership checks (403/404), booking conflicts (409), and failures or
+timeouts of the external database (503).
