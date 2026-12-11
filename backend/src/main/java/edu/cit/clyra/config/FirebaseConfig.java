@@ -52,7 +52,11 @@ public class FirebaseConfig {
                 credentials = GoogleCredentials.fromStream(in);
             }
         }
-        FirebaseOptions options = FirebaseOptions.builder().setCredentials(credentials).build();
+                FirebaseOptions options = FirebaseOptions.builder()
+                .setCredentials(credentials)
+                .setConnectTimeout(5000)
+                .setReadTimeout(10000)
+                .build();
         return FirebaseApp.initializeApp(options);
     }
 
